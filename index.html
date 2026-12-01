@@ -1,0 +1,715 @@
+<!doctype html>
+<html lang="es">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>¿Dónde está el templo?</title>
+<style>
+:root{color-scheme:dark;font:16px system-ui,sans-serif;--bg:#10151c;--panel:#181f29;--line:#344154;--text:#edf3fa;--muted:#bac7d6;--mint:#8ce0d2;--gold:#ffd36e}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text)}main{max-width:1350px;margin:auto;padding:clamp(16px,4vw,48px)}header{margin-bottom:22px}h1,h2,p{margin:0}h1{font-size:clamp(2rem,5vw,3.6rem);letter-spacing:-.05em;line-height:1.05;margin-bottom:10px}h2{font-size:1.16rem}p{color:var(--muted);line-height:1.5}figure{margin:0}.panel{padding:clamp(12px,2.4vw,24px);background:var(--panel);border:1px solid var(--line);border-radius:14px}.layout{display:grid;grid-template-columns:minmax(0,1.05fr) minmax(0,1fr);gap:16px}.sub{font-size:.9rem;margin:6px 0 12px}.controls{display:flex;flex-wrap:wrap;gap:8px;align-items:end}.controls form{display:flex;gap:7px;align-items:end;flex-wrap:wrap}.controls label{display:grid;gap:5px;font-size:.85rem;color:var(--muted)}input,button{font:inherit}input[type=number]{max-width:9rem;padding:8px;background:#111821;color:var(--text);border:1px solid #526176;border-radius:7px}button{background:#273344;color:var(--text);border:1px solid #526176;padding:8px 11px;border-radius:7px;cursor:pointer;font-size:.87rem}button:hover:not(:disabled){background:#35465e}button:disabled{opacity:.5;cursor:default}button[aria-pressed=true],.primary{background:#21403f;color:#a9f3e6;border-color:#6caaa2}:focus-visible{outline:2px solid var(--mint);outline-offset:3px}
+canvas{width:100%;height:clamp(250px,32vw,380px);display:block;background:#111821;border:1px solid var(--line);border-radius:8px}.figure{margin:12px 0}.key{display:flex;flex-wrap:wrap;gap:6px 14px;color:var(--muted);font-size:.81rem;margin-top:7px}.key span{display:inline-flex;align-items:center;gap:5px}.dot{width:9px;height:9px;background:var(--swatch);border-radius:50%}.readout{min-height:3.1em;color:var(--text);margin-top:10px;font-size:.93rem}.range{margin:12px 0 6px;display:grid;gap:5px;color:var(--muted);font-size:.9rem}.range input{margin:0;width:100%;accent-color:var(--mint)}output{color:var(--text);font-weight:650}
+.metrics{display:flex;flex-wrap:wrap;gap:14px 24px;margin-top:9px}.metrics div{display:grid;gap:3px}.metrics strong{font-size:1.28rem;color:var(--gold)}.metrics span{font-size:.8rem;color:var(--muted)}.math{margin-top:16px}.equations{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:18px;margin-top:12px}.equations p{font-size:.9rem}.equations strong{display:block;color:var(--text);margin-bottom:5px}.formula{color:var(--mint);display:block;margin:5px 0;overflow-wrap:anywhere}.precise{color:var(--muted);font-size:.83rem;margin-top:10px}
+@media(max-width:930px){.layout{grid-template-columns:1fr}.equations{grid-template-columns:1fr;gap:12px}} 
+.terrain-panel{margin-top:16px}.terrain-panel .controls{margin:12px 0}.terrain-panel canvas{height:clamp(290px,48vw,580px);touch-action:none;cursor:grab}.terrain-panel canvas:active{cursor:grabbing}.terrain-panel canvas[hidden]{display:none}
+</style>
+<main>
+<header>
+  <h1>¿Dónde está el templo?</h1>
+  <p>Encuentra el templo de una semilla consultando coordenadas. Explora después cómo cambia la probabilidad al ampliar la búsqueda.</p>
+</header>
+<div class="layout">
+<section class="panel" aria-labelledby="map-title">
+  <h2 id="map-title">Búsqueda por coordenadas</h2>
+  <p class="sub">Cada zona de 16 × 16 bloques tiene un candidato. Una función de la semilla y sus coordenadas indica si hay templo.</p>
+  <div class="controls">
+    <form id="seed-form">
+      <label for="seed">Semilla<input id="seed" type="number" min="0" max="4294967295" value="3" required></label>
+      <button type="submit">Aplicar semilla</button>
+    </form>
+    <button id="example" type="button">Ejemplo 42</button>
+    <button id="reset" type="button">Reiniciar búsqueda</button>
+  </div>
+  <figure class="figure">
+    <canvas id="map" role="img" aria-label="Mapa de los candidatos consultados, el área de búsqueda y el templo encontrado"></canvas>
+    <figcaption class="key">
+      <span><i class="dot" style="--swatch:#8ce0d2"></i>Ventana seleccionada</span>
+      <span><i class="dot" style="--swatch:#849abc"></i>Candidato consultado</span>
+      <span><i class="dot" style="--swatch:#ffd36e"></i>Templo</span>
+    </figcaption>
+  </figure>
+  <div class="controls">
+    <button id="step" type="button">Consultar siguiente anillo</button>
+    <button id="find" class="primary" type="button">Encontrar templo</button>
+    <button id="center" type="button">Centrar mapa en el templo</button>
+  </div>
+  <p id="result" class="readout" role="status"></p>
+</section>
+<section class="panel" aria-labelledby="chart-title">
+  <h2 id="chart-title">¿Qué cambia al ampliar la ventana?</h2>
+  <p class="sub">Mueve el control para comparar un lado horizontal de 100 bloques con ventanas más grandes.</p>
+  <label class="range" for="side">
+    <span>Lado de la ventana <output id="side-value" for="side">100 × 100</output></span>
+    <input id="side" type="range" min="11" max="420" value="100">
+  </label>
+  <div class="controls" role="group" aria-label="Gráfica a mostrar">
+    <button id="show-probability" type="button" aria-pressed="true">Probabilidad exacta</button>
+    <button id="show-derivative" type="button" aria-pressed="false">Derivada aproximada</button>
+  </div>
+  <figure class="figure">
+    <canvas id="chart" role="img" aria-label="Gráfica de probabilidad por tamaño de ventana"></canvas>
+    <figcaption id="chart-caption" class="precise">Los saltos aparecen cuando entra un nuevo anillo de candidatos completos.</figcaption>
+  </figure>
+  <div class="metrics" aria-live="polite">
+    <div><strong id="candidate-count"></strong><span>Candidatos completos</span></div>
+    <div><strong id="probability-value"></strong><span>Probabilidad del modelo</span></div>
+    <div><strong id="derivative-value"></strong><span>Puntos porcentuales por bloque, aprox.</span></div>
+  </div>
+</section>
+</div>
+<section class="panel terrain-panel" aria-labelledby="terrain-title">
+  <h2 id="terrain-title">Comprobación en el terreno 3D</h2>
+  <p class="sub">Genera una vista de 100 × 100 × 100 bloques con la semilla y el centro del mapa. Arrastra para girar, usa Mayús + arrastre para desplazar y la rueda para acercarte.</p>
+  <div class="controls">
+    <button id="render-terrain" class="primary" type="button">Generar terreno 3D</button>
+    <button id="reset-camera" type="button" disabled>Restablecer cámara</button>
+  </div>
+  <p id="terrain-status" class="precise" role="status"></p>
+  <canvas id="terrain-view" tabindex="0" aria-label="Terreno tridimensional. Usa las flechas para girar y más o menos para acercarte." hidden></canvas>
+</section>
+<section class="panel math" aria-labelledby="math-title">
+  <h2 id="math-title">De las coordenadas a la derivada</h2>
+  <div class="equations">
+    <p><strong>Ubicación por semilla</strong>Se consultan anillos cuadrados desde el origen. Al encontrar el primero con templo, conocemos el menor lado de una ventana centrada que lo contiene completo.<span class="formula">L mínimo = 2 · máx(|X|, |Z|) + 11</span></p>
+    <p><strong>Probabilidad exacta del modelo</strong>Si cada candidato tiene probabilidad 1/64 y se supone independencia, el complemento es la probabilidad de que fallen todos.<span class="formula">P(L) = 1 − (63/64)<sup>N(L)</sup></span>Para L ≥ 11, N(L) = (2 · ⌊(L − 11)/32⌋ + 1)². El símbolo ⌊ ⌋ redondea hacia abajo.</p>
+    <p><strong>Derivada de una curva suave</strong>La probabilidad exacta avanza a saltos. Aproximamos el conteo con (L/16)² para estimar cuánto cambia la probabilidad por bloque adicional.<span class="formula">P′<sub>suave</sub>(L) = −ln(63/64) · (2L/16²) · (63/64)<sup>(L/16)²</sup></span></p>
+  </div>
+  <p class="precise">Modelo didáctico de distribución de templos. El mapa consulta la semilla concreta. La probabilidad y la derivada describen el comportamiento del modelo entre semillas.</p>
+</section>
+</main>
+<script>
+'use strict';
+const byId = id => document.getElementById(id);
+const spacing = 16;
+const footprint = 11;
+const chance = 1 / 64;
+const maxRing = 64;
+const number = new Intl.NumberFormat('es-CO', {maximumFractionDigits:2});
+const percent = new Intl.NumberFormat('es-CO', {style:'percent', maximumFractionDigits:1});
+const state = {seed:3, ring:-1, temple:null, examined:0, side:100, centered:false, chart:'probability'};
+
+function templeAt(x, z, seed) {
+  let hash = seed ^ Math.imul(x, 0x9e3779b1) ^ Math.imul(z, 0x85ebca77);
+  hash = Math.imul(hash ^ (hash >>> 16), 0x7feb352d);
+  hash = Math.imul(hash ^ (hash >>> 15), 0x846ca68b);
+  return ((hash ^ (hash >>> 16)) >>> 0) < chance * 4294967296;
+}
+
+function scanRing() {
+  if (state.temple || state.ring >= maxRing) return;
+  const ring = ++state.ring;
+  for (let z = -ring; z <= ring; z++) {
+    for (let x = -ring; x <= ring; x++) {
+      if (Math.max(Math.abs(x), Math.abs(z)) !== ring) continue;
+      state.examined++;
+      if (!templeAt(x, z, state.seed)) continue;
+      const distance = x * x + z * z;
+      if (!state.temple || distance < state.temple.distance) {
+        state.temple = {x:x * spacing, z:z * spacing, distance, side:2 * ring * spacing + footprint};
+      }
+    }
+  }
+}
+
+function scanAll() {
+  while (!state.temple && state.ring < maxRing) scanRing();
+}
+
+function resetSearch(seed) {
+  Object.assign(state, {seed, ring:-1, examined:0, temple:null, centered:false});
+  byId('seed').value = String(seed);
+}
+
+function candidateCount(side) {
+  if (side < footprint) return 0;
+  return (2 * Math.floor((side - footprint) / (2 * spacing)) + 1) ** 2;
+}
+
+function probability(side) {
+  return 1 - (1 - chance) ** candidateCount(side);
+}
+
+function derivative(side) {
+  const normalized = side / spacing;
+  return -Math.log1p(-chance) * 2 * side / (spacing * spacing) * (1 - chance) ** (normalized * normalized);
+}
+
+function mapCenter() {
+  return state.centered ? state.temple : {x:0, z:0};
+}
+
+function drawCanvas(id, draw) {
+  const canvas = byId(id);
+  const ctx = canvas.getContext('2d');
+  const width = canvas.clientWidth, height = canvas.clientHeight;
+  if (!ctx || !width || !height) return;
+  const dpr = Math.min(window.devicePixelRatio || 1, 2);
+  canvas.width = Math.round(width * dpr);
+  canvas.height = Math.round(height * dpr);
+  ctx.scale(dpr, dpr);
+  ctx.font = '12px system-ui';
+  ctx.fillStyle = '#bac7d6';
+  draw(ctx, width, height);
+}
+
+function drawMap(ctx, width, height) {
+  const {side, ring, temple, centered} = state;
+  const {x:centerX, z:centerZ} = mapCenter();
+  const searchRadius = Math.max(0, ring) * spacing + footprint / 2;
+  const span = Math.max(side, 2 * searchRadius + 2 * Math.max(Math.abs(centerX), Math.abs(centerZ))) * 1.13;
+  const scale = (Math.min(width, height) - 34) / span;
+  const px = x => width / 2 + (x - centerX) * scale;
+  const pz = z => height / 2 + (z - centerZ) * scale;
+  const square = (x, z, width) => ctx.strokeRect(px(x - width / 2), pz(z - width / 2), width * scale, width * scale);
+  ctx.strokeStyle = '#53647c';
+  ctx.beginPath();
+  ctx.moveTo(12, pz(0)); ctx.lineTo(width - 12, pz(0));
+  ctx.moveTo(px(0), 12); ctx.lineTo(px(0), height - 12);
+  ctx.stroke();
+  ctx.fillText('X+', width - 26, pz(0) - 5);
+  ctx.fillText('Z+', px(0) + 6, height - 8);
+  for (let r = 0; r <= ring; r++) {
+    ctx.strokeStyle = r === ring ? '#667c9a' : '#2a3748';
+    square(0, 0, 2 * r * spacing + footprint);
+  }
+  ctx.fillStyle = '#849abc';
+  if (ring >= 0) {
+    for (let z = -ring; z <= ring; z++) for (let x = -ring; x <= ring; x++) {
+      ctx.fillRect(px(x * spacing) - 1.5, pz(z * spacing) - 1.5, 3, 3);
+    }
+  }
+  ctx.strokeStyle = '#8ce0d2';
+  ctx.lineWidth = 1.5;
+  square(centerX, centerZ, side);
+  if (temple) {
+    const drawnSize = Math.max(8, footprint * scale);
+    ctx.fillStyle = '#ffd36e';
+    ctx.fillRect(px(temple.x) - drawnSize/2, pz(temple.z) - drawnSize/2, drawnSize, drawnSize);
+    ctx.fillText('Templo', px(temple.x) + drawnSize/2 + 5, pz(temple.z) + 4);
+  }
+}
+
+function drawGraph(ctx, width, height) {
+  const isDerivative = state.chart === 'derivative';
+  const maximum = Number(byId('side').max);
+  const left = 49, right = width - 19, top = 21, bottom = height - 41;
+  const yMax = isDerivative ? 0.01 : 1;
+  const x = side => left + (right - left) * side / maximum;
+  const y = value => bottom - (bottom - top) * value / yMax;
+  ctx.textAlign = 'right';
+  ctx.strokeStyle = '#344154';
+  for (let i = 0; i <= 4; i++) {
+    const value = yMax * i / 4;
+    ctx.beginPath(); ctx.moveTo(left, y(value)); ctx.lineTo(right, y(value)); ctx.stroke();
+    ctx.fillText(isDerivative ? number.format(value * 100) : percent.format(value), left - 6, y(value) + 4);
+  }
+  ctx.textAlign = 'center';
+  for (let i = 0; i <= 4; i++) {
+    const value = Math.round(i * maximum / 4);
+    ctx.fillText(String(value), x(value), bottom + 16);
+  }
+  ctx.fillText('Lado L en bloques', (left + right) / 2, height - 6);
+  ctx.strokeStyle = '#8ce0d2';
+  ctx.lineWidth = 2;
+  ctx.beginPath(); ctx.moveTo(left, bottom);
+  if (isDerivative) {
+    for (let i = 1; i <= 220; i++) {
+      const side = i * maximum / 220;
+      ctx.lineTo(x(side), y(derivative(side)));
+    }
+  } else {
+    let previous = 0;
+    for (let side = footprint; side <= maximum; side += 2 * spacing) {
+      ctx.lineTo(x(side), y(previous));
+      previous = probability(side);
+      ctx.lineTo(x(side), y(previous));
+    }
+    ctx.lineTo(right, y(previous));
+  }
+  ctx.stroke();
+  const marker = x(state.side);
+  ctx.setLineDash([4,4]); ctx.strokeStyle = '#ffd36e'; ctx.lineWidth = 1;
+  ctx.beginPath(); ctx.moveTo(marker, top); ctx.lineTo(marker, bottom); ctx.stroke();
+  ctx.setLineDash([]);
+  ctx.fillStyle = '#ffd36e';
+  ctx.beginPath();
+  ctx.arc(marker, y(isDerivative ? derivative(state.side) : probability(state.side)), 5, 0, 2 * Math.PI);
+  ctx.fill();
+}
+
+function redraw() {
+  drawCanvas('map', drawMap);
+  drawCanvas('chart', drawGraph);
+}
+
+function render() {
+  const {seed, ring, temple, examined, side, centered, chart} = state;
+  const done = Boolean(temple) || ring >= maxRing;
+  byId('step').disabled = done;
+  byId('find').disabled = done;
+  byId('center').disabled = !temple;
+  byId('center').textContent = centered ? 'Volver al origen' : 'Centrar mapa en el templo';
+  const fits = temple && (centered ? side >= footprint : side >= temple.side);
+  const searched = 'Semilla ' + seed + ' · ' + number.format(examined) + ' candidatos consultados.';
+  byId('result').textContent = temple ?
+    searched + ' Templo en X = ' + temple.x + ', Z = ' + temple.z + '. Lado mínimo desde el origen: ' + temple.side +
+      ' × ' + temple.side + '. ' + (fits ? 'Cabe en la ventana dibujada.' : 'Queda fuera de la ventana dibujada.') :
+    searched + (done ? ' La búsqueda llegó al límite de 64 anillos.' : ' Consulta el siguiente anillo para continuar.');
+  const maximum = Math.max(420, side, Math.ceil((temple?.side || 0) / 100) * 100);
+  byId('side').max = String(maximum);
+  byId('side').value = String(side);
+  byId('side-value').textContent = side + ' × ' + side;
+  byId('example').textContent = 'Ejemplo ' + (seed === 42 ? 3 : 42);
+  byId('candidate-count').textContent = number.format(candidateCount(side));
+  byId('probability-value').textContent = percent.format(probability(side));
+  byId('derivative-value').textContent = number.format(derivative(side) * 100);
+  const isDerivative = chart === 'derivative';
+  byId('show-probability').setAttribute('aria-pressed', String(!isDerivative));
+  byId('show-derivative').setAttribute('aria-pressed', String(isDerivative));
+  byId('chart').setAttribute('aria-label', isDerivative ?
+    'Derivada aproximada en puntos porcentuales por bloque, según el lado de la ventana' :
+    'Probabilidad exacta por tamaño de una ventana centrada en el origen');
+  byId('chart-caption').textContent = isDerivative ?
+    'La altura de la curva estima cuántos puntos porcentuales añade un bloque extra al lado de la ventana.' :
+    'Los saltos aparecen cuando entra un nuevo anillo de candidatos completos.';
+  redraw();
+  terrainPreview.updateStatus();
+}
+
+byId('seed-form').addEventListener('submit', event => {
+  event.preventDefault();
+  const seed = byId('seed').valueAsNumber;
+  if (!Number.isInteger(seed) || seed < 0 || seed > 4294967295) return;
+  resetSearch(seed);
+  scanAll();
+  render();
+});
+byId('example').addEventListener('click', () => {
+  const seed = state.seed === 42 ? 3 : 42;
+  resetSearch(seed);
+  scanAll();
+  render();
+});
+byId('reset').addEventListener('click', () => { resetSearch(state.seed); render(); });
+byId('step').addEventListener('click', () => { scanRing(); render(); });
+byId('find').addEventListener('click', () => { scanAll(); render(); });
+byId('center').addEventListener('click', () => { if (state.temple) { state.centered = !state.centered; render(); } });
+byId('side').addEventListener('input', event => { state.side = event.target.valueAsNumber; render(); });
+byId('show-probability').addEventListener('click', () => { state.chart = 'probability'; render(); });
+byId('show-derivative').addEventListener('click', () => { state.chart = 'derivative'; render(); });
+const resize = new ResizeObserver(redraw);
+resize.observe(byId('map'));
+resize.observe(byId('chart'));
+const terrainPreview = (() => {
+  const canvas = byId("terrain-view");
+  const status = byId("terrain-status");
+  const generate = byId("render-terrain");
+  const resetCamera = byId("reset-camera");
+  const size = 100;
+  const plane = size * size;
+  const cells = new Uint8Array(size ** 3);
+  const terrainHeights = new Uint8Array(plane);
+  const templeRadius = (footprint - 1) / 2;
+  const palette = [[52,56,64], [173,180,189], [173,180,189], [99,206,128]];
+  let occupied = [];
+  let terrainCenter = {x:0, z:0};
+  let activeKey = "";
+  let failure = "";
+  let templeRendered = false;
+
+  function templeFits(temple) {
+    if (!temple) return false;
+    const x = Math.floor(size / 2) + temple.x - terrainCenter.x;
+    const z = Math.floor(size / 2) + temple.z - terrainCenter.z;
+    return x >= templeRadius && z >= templeRadius && x < size - templeRadius && z < size - templeRadius;
+  }
+
+  function addTemple(temple) {
+    if (!templeFits(temple)) return;
+    const centerX = Math.floor(size / 2) + temple.x - terrainCenter.x;
+    const centerZ = Math.floor(size / 2) + temple.z - terrainCenter.z;
+    let floor = 0;
+    for (let dz = -templeRadius; dz <= templeRadius; dz++) {
+      for (let dx = -templeRadius; dx <= templeRadius; dx++) {
+        floor = Math.max(floor, terrainHeights[centerX + dx + size * (centerZ + dz)]);
+      }
+    }
+    if (floor + 7 >= size) return;
+    for (let dz = -templeRadius; dz <= templeRadius; dz++) {
+      for (let dx = -templeRadius; dx <= templeRadius; dx++) {
+        const x = centerX + dx, z = centerZ + dz;
+        const edge = Math.max(Math.abs(dx), Math.abs(dz));
+        const ground = terrainHeights[x + size * z];
+        for (let y = ground; y <= floor + 7; y++) {
+          const level = y - floor;
+          const doorway = dz === 3 && Math.abs(dx) <= 1 && level <= 3;
+          const wall = level >= 2 && level <= 4 && edge === 3 && !doorway;
+          const roof = level >= 5 && edge <= 8 - level;
+          if (level > 0 && !(level === 1 && edge <= 4) && !wall && !roof) continue;
+          const index = x + size * y + plane * z;
+          if (!cells[index]) occupied.push(index);
+          cells[index] = 5;
+        }
+      }
+    }
+  }
+
+  function terrainNoise(x, y, z, seed) {
+    const ix = Math.floor(x), iy = Math.floor(y), iz = Math.floor(z);
+    const smooth = t => t * t * (3 - 2 * t);
+    const mix = (a, b, t) => a + (b - a) * t;
+    const dx = smooth(x - ix), dy = smooth(y - iy), dz = smooth(z - iz);
+    const hash = (a, b, c) => {
+      let n = seed ^ Math.imul(a, 374761393) ^ Math.imul(b, 668265263) ^ Math.imul(c, 1274126177);
+      n = Math.imul(n ^ (n >>> 13), 1597334677);
+      return ((n ^ (n >>> 16)) >>> 0) / 4294967296;
+    };
+    const row = (b, c) => mix(hash(ix, b, c), hash(ix + 1, b, c), dx);
+    return mix(mix(row(iy, iz), row(iy + 1, iz), dy),
+      mix(row(iy, iz + 1), row(iy + 1, iz + 1), dy), dz);
+  }
+
+  function generateTerrain(seed) {
+    const scale = size / 100;
+    for (let z = 0; z < size; z++) {
+      for (let x = 0; x < size; x++) {
+        const sampleX = (x + terrainCenter.x) / scale;
+        const sampleZ = (z + terrainCenter.z) / scale;
+        const hill = terrainNoise(sampleX / 33, 0, sampleZ / 33, seed);
+        const detail = terrainNoise(sampleX / 12, 0, sampleZ / 12, seed + 1);
+        const surface = Math.floor((33 + hill * 36 + detail * 10) * scale);
+        const soilDepth = Math.max(1, Math.round((3 + detail * 4) * scale));
+        terrainHeights[x + size * z] = surface;
+        for (let y = 0; y <= surface; y++) {
+          let type;
+          if (y === 0 || (y < 4 * scale &&
+            terrainNoise(sampleX / 3, y / scale, sampleZ / 3, seed + 2) < 1 - y / (4 * scale))) {
+            type = 1;
+          } else if (y > surface - soilDepth) {
+            type = 4;
+          } else {
+            const b = y / scale;
+            if (b > 5 && y < surface - soilDepth - 2 * scale) {
+              const cave = terrainNoise(sampleX / 13, b / 9, sampleZ / 13, seed + 3);
+              const branch = terrainNoise(sampleX / 18, b / 10, sampleZ / 18, seed + 4);
+              if (Math.abs(cave - .5) < .11 && Math.abs(branch - .5) < .18) continue;
+            }
+            const ore = terrainNoise(sampleX / 5, b / 3, sampleZ / 5, seed + 5);
+            type = ore > .74 + .08 * Math.min(b / 55, 1) ? 3 : 2;
+          }
+          const index = x + size * y + plane * z;
+          cells[index] = type;
+          occupied.push(index);
+        }
+      }
+    }
+  }
+
+
+
+  const home = { yaw: .72, pitch: .48, zoom: size * 1.85, panX: 0, panY: 0 };
+  const camera = {...home};
+  const clamp = (n, low, high) => Math.max(low, Math.min(high, n));
+  let gl;
+  let renderer;
+  let frame = 0;
+  let geometryDirty = true;
+  const instances = new Uint8Array(cells.length * 4);
+  let instanceCount = 0;
+
+  function queueDraw(updateGeometry = false) {
+    geometryDirty ||= updateGeometry;
+    if (!frame) frame = requestAnimationFrame(draw);
+  }
+
+
+
+  function updateVisible() {
+    instanceCount = 0;
+    for (const index of occupied) {
+      const x = index % size;
+      const y = Math.floor(index / size) % size;
+      const z = Math.floor(index / plane);
+      if (x > 0 && x < size - 1 && y > 0 && y < size - 1 && z > 0 && z < size - 1 &&
+        cells[index - 1] && cells[index + 1] && cells[index - size] && cells[index + size] &&
+        cells[index - plane] && cells[index + plane]) continue;
+      const type = cells[index];
+      const grass = type === 4 && y === terrainHeights[x + size * z];
+      const offset = instanceCount++ * 4;
+      instances[offset] = x;
+      instances[offset + 1] = y;
+      instances[offset + 2] = z;
+      instances[offset + 3] = type === 5 ? 5 : grass ? 4 : type - 1;
+    }
+    renderer?.upload();
+  }
+
+  function createRenderer() {
+    const vertexSource = `#version 300 es
+      layout(location=0) in vec3 vertex;
+      layout(location=1) in vec4 instance;
+      layout(location=2) in float shade;
+      uniform vec3 right, up, toward;
+      uniform vec2 scale, shift;
+      uniform float sideLength;
+      uniform vec3 colors[4];
+      out vec3 color;
+      out vec2 grid;
+      flat out int voxelType;
+      void main() {
+        vec3 p = instance.xyz + vertex;
+        int face = gl_VertexID / 6;
+        voxelType = int(instance.w);
+        color = colors[min(voxelType, 3)] * shade;
+        if (voxelType == 5) {
+          color = vec3(.84,.60,.32) * shade;
+        } else if (voxelType >= 3) {
+          color = (voxelType == 4 && face == 5 ? vec3(.39,.71,.31) : vec3(.48,.32,.19)) * shade;
+        }
+        color *= .86 + .14 * fract(sin(dot(instance.xyz, vec3(11.13, 7.31, 19.79))) * 1613.51);
+        grid = face < 2 ? vertex.xy : face < 4 ? vertex.zy : vertex.xz;
+        p -= vec3(sideLength * .5);
+        gl_Position = vec4(vec2(dot(p,right),dot(p,up))*scale+shift,-dot(p,toward)/(sideLength * 1.5),1.);
+      }`;
+    const fragmentSource = `#version 300 es
+      precision highp float;
+      uniform float sideLength;
+      in vec3 color;
+      in vec2 grid;
+      flat in highp int voxelType;
+      out vec4 pixel;
+      void main() {
+        vec3 tint = color;
+        if (voxelType == 2) {
+          vec2 p = grid - vec2(.5);
+          float slash = abs(p.y + p.x * .8);
+          float ray = (1. - smoothstep(.025, .075, slash)) *
+            (1. - smoothstep(.21, .38, abs(p.x)));
+          vec2 spark = abs(grid - vec2(.73, .72));
+          float glint = 1. - smoothstep(.03, .14, spark.x * 2. + spark.y);
+          tint = mix(tint, vec3(1., .73, .08), max(ray, glint));
+        }
+        pixel = vec4(tint, 1.);
+      }`;
+
+    function compile(type, source) {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) throw Error(gl.getShaderInfoLog(shader));
+      return shader;
+    }
+    const program = gl.createProgram();
+    const vertex = compile(gl.VERTEX_SHADER, vertexSource);
+    const fragment = compile(gl.FRAGMENT_SHADER, fragmentSource);
+    gl.attachShader(program, vertex);
+    gl.attachShader(program, fragment);
+    gl.linkProgram(program);
+    if (!gl.getProgramParameter(program, gl.LINK_STATUS)) throw Error(gl.getProgramInfoLog(program));
+    gl.deleteShader(vertex);
+    gl.deleteShader(fragment);
+    gl.useProgram(program);
+    const uniform = Object.fromEntries(['right','up','toward','scale','shift','sideLength','colors[0]']
+      .map(name => [name, gl.getUniformLocation(program, name)]));
+    gl.uniform3fv(uniform['colors[0]'], palette.flat().map(channel => channel / 255));
+    gl.uniform1f(uniform.sideLength, size);
+
+    const corners = [[0,0,0],[1,0,0],[0,1,0],[1,1,0],[0,0,1],[1,0,1],[0,1,1],[1,1,1]];
+    const cube = [];
+    const faces = [[0,2,3,1,.64],[4,5,7,6,.92],[0,4,6,2,.72],[1,3,7,5,.81],[0,1,5,4,.58],[2,6,7,3,1]];
+    for (const [a,b,c,d,light] of faces) {
+      for (const corner of [a,b,c,a,c,d]) cube.push(...corners[corner], light);
+    }
+    const cubeVAO = gl.createVertexArray();
+    gl.bindVertexArray(cubeVAO);
+    gl.bindBuffer(gl.ARRAY_BUFFER, gl.createBuffer());
+    gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(cube), gl.STATIC_DRAW);
+    gl.enableVertexAttribArray(0);
+    gl.vertexAttribPointer(0, 3, gl.FLOAT, false, 16, 0);
+    gl.enableVertexAttribArray(2);
+    gl.vertexAttribPointer(2, 1, gl.FLOAT, false, 16, 12);
+    const instanceBuffer = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, instanceBuffer);
+    gl.enableVertexAttribArray(1);
+    gl.vertexAttribPointer(1, 4, gl.UNSIGNED_BYTE, false, 4, 0);
+    gl.vertexAttribDivisor(1, 1);
+    gl.enable(gl.DEPTH_TEST);
+    gl.enable(gl.CULL_FACE);
+    gl.clearColor(.047, .063, .094, 1);
+
+    return {
+      upload() {
+        gl.bindBuffer(gl.ARRAY_BUFFER, instanceBuffer);
+        gl.bufferData(gl.ARRAY_BUFFER, instances.subarray(0, instanceCount * 4), gl.DYNAMIC_DRAW);
+      },
+      render(width, height) {
+        gl.viewport(0, 0, canvas.width, canvas.height);
+        gl.clear(gl.COLOR_BUFFER_BIT | gl.DEPTH_BUFFER_BIT);
+        const {yaw,pitch,zoom,panX,panY} = camera;
+        const sy = Math.sin(yaw), cy = Math.cos(yaw);
+        const sp = Math.sin(pitch), cp = Math.cos(pitch);
+        const aspectScale = Math.min(width, height) / zoom;
+        gl.uniform3f(uniform.right, cy, 0, -sy);
+        gl.uniform3f(uniform.up, -sy*sp, cp, -cy*sp);
+        gl.uniform3f(uniform.toward, sy*cp, sp, cy*cp);
+        gl.uniform2f(uniform.scale, 2*aspectScale/width, 2*aspectScale/height);
+        gl.uniform2f(uniform.shift, 2*panX/width, -2*panY/height);
+        if (instanceCount) {
+          gl.bindVertexArray(cubeVAO);
+          gl.drawArraysInstanced(gl.TRIANGLES, 0, cube.length / 4, instanceCount);
+        }
+      }
+    };
+  }
+
+  function draw() {
+    frame = 0;
+    if (geometryDirty) {
+      geometryDirty = false;
+      updateVisible();
+    }
+    const width = canvas.clientWidth;
+    const height = canvas.clientHeight;
+    if (!renderer || canvas.hidden || !width || !height) return;
+    const pixelRatio = Math.min(window.devicePixelRatio || 1, 2);
+    const pixelWidth = Math.round(width * pixelRatio);
+    const pixelHeight = Math.round(height * pixelRatio);
+    if (canvas.width !== pixelWidth) canvas.width = pixelWidth;
+    if (canvas.height !== pixelHeight) canvas.height = pixelHeight;
+    renderer.render(width, height);
+  }
+
+
+
+  const pointers = new Map();
+  function orbit(dx, dy) {
+    camera.yaw -= dx * .008;
+    camera.pitch = clamp(camera.pitch + dy * .008, -1.55, 1.55);
+  }
+  function pan(dx, dy) {
+    camera.panX += dx;
+    camera.panY += dy;
+  }
+  function zoom(factor) {
+    camera.zoom = clamp(camera.zoom * factor, size * .15, size * 9);
+  }
+  canvas.addEventListener('pointerdown', event => {
+    if (![0,1,2].includes(event.button)) return;
+    canvas.focus({preventScroll:true});
+    canvas.setPointerCapture(event.pointerId);
+    pointers.set(event.pointerId, {x:event.clientX, y:event.clientY, pan:event.button !== 0});
+  });
+  canvas.addEventListener('pointermove', event => {
+    const previous = pointers.get(event.pointerId);
+    if (!previous) return;
+    const current = {...previous, x:event.clientX, y:event.clientY};
+    pointers.set(event.pointerId, current);
+    const dx = current.x - previous.x;
+    const dy = current.y - previous.y;
+    if (pointers.size > 1) {
+      const other = [...pointers].find(([id]) => id !== event.pointerId)[1];
+      const oldDistance = Math.hypot(previous.x-other.x, previous.y-other.y);
+      const newDistance = Math.hypot(current.x-other.x, current.y-other.y);
+      if (oldDistance > 1 && newDistance > 1) zoom(oldDistance/newDistance);
+      pan(dx/2, dy/2);
+    } else if (previous.pan || event.shiftKey) {
+      pan(dx, dy);
+    } else {
+      orbit(dx, dy);
+    }
+    queueDraw();
+  });
+  for (const event of ['pointerup','pointercancel','lostpointercapture']) {
+    canvas.addEventListener(event, e => pointers.delete(e.pointerId));
+  }
+  canvas.addEventListener('contextmenu', event => event.preventDefault());
+  canvas.addEventListener('wheel', event => {
+    event.preventDefault();
+    const units = event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? canvas.clientHeight : 1;
+    zoom(Math.exp(clamp(event.deltaY * units * .001, -.5, .5)));
+    queueDraw();
+  }, {passive:false});
+  canvas.addEventListener('keydown', event => {
+    const directions = {ArrowLeft:[-16,0],ArrowRight:[16,0],ArrowUp:[0,-16],ArrowDown:[0,16]};
+    const offset = directions[event.key];
+    if (offset) (event.shiftKey ? pan : orbit)(...offset);
+    else if (event.key === '+' || event.key === '=') zoom(.88);
+    else if (event.key === '-') zoom(1/.88);
+    else return;
+    event.preventDefault();
+    queueDraw();
+  });
+
+
+  function selectionKey() {
+    const {x,z} = mapCenter();
+    const temple = state.temple;
+    return [state.seed, x, z, temple?.x ?? "", temple?.z ?? ""].join(",");
+  }
+
+  function updateStatus() {
+    const {x,z} = mapCenter();
+    const current = activeKey === selectionKey();
+    canvas.hidden = !current || !renderer;
+    resetCamera.disabled = canvas.hidden;
+    const location = "Semilla " + state.seed + " · Centro X = " + x + ", Z = " + z + ". ";
+    status.textContent = location + (failure || (current ?
+      (templeRendered ? "El templo aparece en color arena." : state.temple ?
+        "El templo queda fuera de esta vista. Centra el mapa en el templo para verlo." :
+        "Completa la búsqueda para comprobar la posición del templo.") :
+      "Pulsa Generar terreno 3D para ver esta ubicación."));
+  }
+
+  function initializeGraphics() {
+    try {
+      gl = canvas.getContext("webgl2", {antialias:true, alpha:false});
+      if (!gl) throw Error("WebGL 2 no disponible");
+      renderer = createRenderer();
+      failure = "";
+    } catch (error) {
+      console.error(error);
+      renderer = null;
+      failure = "El visor 3D necesita un navegador compatible con WebGL 2.";
+    }
+  }
+
+  generate.addEventListener("click", () => {
+    if (!renderer) initializeGraphics();
+    if (!renderer) { updateStatus(); return; }
+    const key = selectionKey();
+    if (key !== activeKey) {
+      terrainCenter = mapCenter();
+      cells.fill(0);
+      occupied = [];
+      generateTerrain(state.seed);
+      templeRendered = templeFits(state.temple);
+      if (templeRendered) addTemple(state.temple);
+      activeKey = key;
+    }
+    updateStatus();
+    queueDraw(true);
+  });
+  resetCamera.addEventListener("click", () => { Object.assign(camera, home); queueDraw(); });
+  canvas.addEventListener("webglcontextlost", event => {
+    event.preventDefault();
+    renderer = null;
+    failure = "Se interrumpió la conexión gráfica.";
+    updateStatus();
+  });
+  canvas.addEventListener("webglcontextrestored", () => { initializeGraphics(); updateStatus(); queueDraw(true); });
+  new ResizeObserver(() => { if (!canvas.hidden) queueDraw(); }).observe(canvas);
+  return {updateStatus};
+})();
+
+scanAll();
+render();
+</script>
+</html>
